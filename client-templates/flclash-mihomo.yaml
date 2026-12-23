@@ -1,0 +1,46 @@
+# FlClash / mihomo 客户端防泄漏片段（WebRTC + DNS）
+# 用法：把下面内容合并进你的订阅覆写/配置。节点和策略组名按你的订阅改，
+# 下面假设代理组叫 PROXY、直连叫 DIRECT。
+# 前提：必须开 TUN，否则 UDP（STUN/DNS）绕过内核，规则全部失效。
+
+tun:
+  enable: true
+  stack: mixed
+  dns-hijack:
+    - any:53          # 劫持所有明文 DNS，包括应用私自写的 8.8.8.8
+  auto-route: true
+  auto-detect-interface: true
+
+dns:
+  enable: true
+  ipv6: false                       # 出口不支持 v6 就关掉，防 v6 泄漏
+  enhanced-mode: fake-ip            # 应用拿不到真实 IP，域名进内核再解析
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - "*.lan"
+    - "*.local"
+  respect-rules: true               # DNS 查询本身也走分流规则进代理
+  default-nameserver:               # 仅用于解析代理服务器域名（引导）
+    - 223.5.5.5
+  proxy-server-nameserver:
+    - https://dns.alidns.com/dns-query
+  nameserver:                       # 远程解析：DoH，经代理出口发出
+    - https://1.1.1.1/dns-query
+    - https://8.8.8.8/dns-query
+  direct-nameserver:                # 直连域名用国内 DoH，不走代理
+    - https://dns.alidns.com/dns-query
+  nameserver-policy:
+    "geosite:cn,private":
+      - https://dns.alidns.com/dns-query
+
+rules:
+  # WebRTC：STUN 端口静默丢弃（放最前面，优先于一切分流）
+  # 需要视频会议时把 REJECT-DROP 临时改成 PROXY（走节点，IP 一致）
+  - DST-PORT,3478,REJECT-DROP
+  - DST-PORT,5349,REJECT-DROP
+  - DST-PORT,19302-19309,REJECT-DROP
+  # 明文 DNS 兜底：正常已被 tun dns-hijack 接管，这里防漏网
+  - DST-PORT,53,REJECT-DROP
+  # ……你的原有分流规则放这里……
+  # - GEOSITE,cn,DIRECT
+  # - MATCH,PROXY
